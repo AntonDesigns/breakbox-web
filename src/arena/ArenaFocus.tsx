@@ -7,9 +7,14 @@ import { BossBar } from './BossBar';
 import { GauntletArena } from './Gauntlet';
 import { HarassLayer, type HarassItem } from './Harassment';
 import { Hexwarden } from './Hexwarden';
+import { NativeArena } from './NativeArena';
 import { ladderPort } from './ports';
 import { Workbench } from './Workbench';
 import './phase4.css';
+
+// Level 5 (Overflow) is a native ELF with no in-browser workbench, so the arena shows the native pwn panel
+// for it instead of the managed, patch-in-place workbench.
+const NATIVE_LEVEL = 5;
 
 // The arena: a compact warden rail (the warden, what he thinks, the level switcher, his feed) beside the in-arena
 // dnSpy workbench, which opens full-size like a window inside a window. Since Phase 4 the warden here is exactly
@@ -160,7 +165,12 @@ export function ArenaFocus({ level, levels, activeNumber, onSelect, solved, onSo
       <div className="af-main">
         {gauntlet && <GauntletArena onWarden={onWarden} />}
         {!gauntlet && level && warden && <BossBar warden={warden} level={level.number} />}
-        {!gauntlet && level && level.available && <Workbench key={level.number} port={port} onWarden={onWarden} />}
+        {!gauntlet && level && level.available && level.number === NATIVE_LEVEL && (
+          <NativeArena key="native" level={NATIVE_LEVEL} onWarden={onWarden} onSolved={onSolved} />
+        )}
+        {!gauntlet && level && level.available && level.number !== NATIVE_LEVEL && (
+          <Workbench key={level.number} port={port} onWarden={onWarden} />
+        )}
         {!gauntlet && level && !level.available && (
           <div className="wb">
             <div className="wb-h"><span className="wb-file">{level.name} &middot; in-arena workbench</span></div>

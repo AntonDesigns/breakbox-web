@@ -115,6 +115,10 @@ function Guide({ level, prereqDone, setPrereqDone, signedIn, solved, onSolved }:
   // The download state resets when the selected level changes because App keys this component by the
   // level number, so it remounts fresh. That is cleaner than an effect that writes state on prop change.
 
+  // Level 5 (Overflow) is a native Linux ELF, not a managed Windows app, so its guide and download differ
+  // from the other levels: no .NET runtime, a .elf not a .zip, and reverse-and-pwn rather than patch.
+  const isNative = level?.number === 5;
+
   // The launcher hands out the plain ORIGINAL target only. Arming an anti-cheat (the hardened dynamic
   // build) and running the hack (the cracked build) now live in the Console's Anti-cheat and Hack tabs,
   // so the public page stays simple: download it, crack it, submit the flag.
@@ -122,7 +126,8 @@ function Guide({ level, prereqDone, setPrereqDone, signedIn, solved, onSolved }:
     if (!level) return;
     setDownloading(true); setFailed(false);
     try {
-      await downloadTarget(level.number);
+      // The native level is served as a single ELF; name the saved file so, instead of the managed .zip.
+      await downloadTarget(level.number, isNative ? 'overflow.elf' : undefined);
       setDownloaded(true);
     } catch { setFailed(true); }
     finally { setDownloading(false); }
@@ -143,9 +148,29 @@ function Guide({ level, prereqDone, setPrereqDone, signedIn, solved, onSolved }:
 
   // The download button label, as a plain statement rather than a nested ternary.
   const name = level?.name ?? '';
-  let dlLabel = `download ${name} (.zip)`;
+  let dlLabel = `download ${name} (${isNative ? '.elf' : '.zip'})`;
   if (downloading) dlLabel = 'downloading...';
   else if (downloaded) dlLabel = `download ${name} again`;
+
+  // The submit-the-flag step is identical for the managed and native guides, so it is shared.
+  const submitStep = (
+    <li>
+      <div className="step-body">
+        Submit the flag to record your solve.
+        {signedIn ? (
+          <form className="flag-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
+            <input className="flag-input" value={flag} onChange={(e) => setFlag(e.target.value)} placeholder="BR{...}" aria-label="flag" spellCheck={false} />
+            <button type="submit" className="btn btn-dl" disabled={submitting || flag.trim() === ''}>{submitting ? 'checking...' : 'submit'}</button>
+          </form>
+        ) : (
+          <div className="step-note">Sign in to submit and track your progress.</div>
+        )}
+        {result === 'correct' && <div className="step-ok">Correct. Level solved and recorded.</div>}
+        {result === 'wrong' && <div className="step-fail">Not the flag for this target. Try again.</div>}
+        {result === 'error' && <div className="step-fail">Submit failed. Is the backend running?</div>}
+      </div>
+    </li>
+  );
 
   return (
     <aside className="guide" aria-label="run guide">
@@ -155,8 +180,10 @@ function Guide({ level, prereqDone, setPrereqDone, signedIn, solved, onSolved }:
       </div>
 
       {/* Step 0: the one-time prerequisite. Once you tick "installed", it collapses to a one-liner
-          and stays that way (remembered per browser), so it is out of the way on every later visit. */}
-      {prereqDone ? (
+          and stays that way (remembered per browser), so it is out of the way on every later visit.
+          The native level (Overflow) is a Linux ELF, not a .NET app, so its own prerequisite is shown
+          with its steps instead. */}
+      {!isNative && (prereqDone ? (
         <div className="prereq-done-line">
           <span>&#10003; .NET&nbsp;9 Desktop Runtime installed</span>
           <button type="button" className="prereq-reset" onClick={() => setPrereqDone(false)}>change</button>
@@ -178,7 +205,7 @@ function Guide({ level, prereqDone, setPrereqDone, signedIn, solved, onSolved }:
             <span>I have installed it</span>
           </label>
         </div>
-      )}
+      ))}
 
       {!level && <p className="guide-obj">Pick a level on the left to download it and see how to run it.</p>}
 
@@ -191,7 +218,35 @@ function Guide({ level, prereqDone, setPrereqDone, signedIn, solved, onSolved }:
           </div>
           <p className="guide-obj">{level.summary}</p>
 
-          {level.available ? (
+          {level.available && isNative ? (
+            <ol className="steps">
+              <li>
+                <div className="step-body">
+                  Download the study target.
+                  <div>
+                    <button type="button" className="btn btn-dl" onClick={download} disabled={downloading}>
+                      {dlLabel}
+                    </button>
+                  </div>
+                  <span className="step-note">A 64-bit Linux ELF. The copy you download carries a placeholder flag, so you build the exploit here, not read the answer.</span>
+                  {failed && <div className="step-fail">download failed. is the backend running on localhost:38080?</div>}
+                </div>
+              </li>
+              <li><div className="step-body">
+                Reverse it with <code>Ghidra</code> or <code>gdb</code>. It reads your input into a fixed stack
+                buffer with no bounds check, so you can overflow past the saved return address.
+              </div></li>
+              <li><div className="step-body">
+                Work out the overflow: fill the buffer and overwrite the return address with the address of the
+                <code> win()</code> function that prints the flag. The download is for building this offline.
+              </div></li>
+              <li><div className="step-body">
+                Fire your exploit at the hosted target (a remote instance of the same binary, sandboxed, that
+                holds the real flag). Your overflow makes it print <code>{'BR{…}'}</code>.
+              </div></li>
+              {submitStep}
+            </ol>
+          ) : level.available ? (
             <ol className="steps">
               <li>
                 <div className="step-body">
@@ -221,22 +276,7 @@ function Guide({ level, prereqDone, setPrereqDone, signedIn, solved, onSolved }:
                     : <>Enter it in the app. The feature unlocks and it shows the flag <code>{'BR{…}'}</code>.</>}
                 </div>
               </li>
-              <li>
-                <div className="step-body">
-                  Submit the flag to record your solve.
-                  {signedIn ? (
-                    <form className="flag-form" onSubmit={(e) => { e.preventDefault(); void submit(); }}>
-                      <input className="flag-input" value={flag} onChange={(e) => setFlag(e.target.value)} placeholder="BR{...}" aria-label="flag" spellCheck={false} />
-                      <button type="submit" className="btn btn-dl" disabled={submitting || flag.trim() === ''}>{submitting ? 'checking...' : 'submit'}</button>
-                    </form>
-                  ) : (
-                    <div className="step-note">Sign in to submit and track your progress.</div>
-                  )}
-                  {result === 'correct' && <div className="step-ok">Correct. Level solved and recorded.</div>}
-                  {result === 'wrong' && <div className="step-fail">Not the flag for this target. Try again.</div>}
-                  {result === 'error' && <div className="step-fail">Submit failed. Is the backend running?</div>}
-                </div>
-              </li>
+              {submitStep}
             </ol>
           ) : (
             <p className="guide-obj">
@@ -297,6 +337,10 @@ export default function App() {
 
   const core = levels?.filter((l) => l.tier === 'core') ?? [];
   const advanced = levels?.filter((l) => l.tier === 'advanced') ?? [];
+  // The arena is the boss fight over the levels that actually exist, so its target switcher lists every
+  // available level, not just the core tier. Overflow (5) is an advanced-tier level that is already
+  // playable, so without this it would be missing from the switcher while the arena was watching it.
+  const playable = levels?.filter((l) => l.available) ?? [];
   // Open on the first level you can actually download, so the guide is populated at rest. Derived from the
   // click (if any) or the default, rather than an effect that writes selection state once levels arrive.
   const firstAvailable = levels?.find((l) => l.available)?.number ?? levels?.[0]?.number ?? null;
@@ -403,7 +447,7 @@ export default function App() {
               )}
 
               {arena
-                ? <ArenaFocus level={selectedLevel} levels={core} activeNumber={activeNumber} onSelect={setSelected} solved={solved} onSolved={reloadProgress} />
+                ? <ArenaFocus level={selectedLevel} levels={playable} activeNumber={activeNumber} onSelect={setSelected} solved={solved} onSolved={reloadProgress} />
                 : <Guide key={activeNumber ?? 'none'} level={selectedLevel} prereqDone={prereqDone} setPrereqDone={setPrereqDone} signedIn={!!me} solved={activeNumber !== null && solved.has(activeNumber)} onSolved={reloadProgress} />}
             </div>
 

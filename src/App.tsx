@@ -337,6 +337,10 @@ export default function App() {
 
   const core = levels?.filter((l) => l.tier === 'core') ?? [];
   const advanced = levels?.filter((l) => l.tier === 'advanced') ?? [];
+  // The arena is the boss fight over the levels that actually exist, so its target switcher lists every
+  // available level, not just the core tier. Overflow (5) is an advanced-tier level that is already
+  // playable, so without this it would be missing from the switcher while the arena was watching it.
+  const playable = levels?.filter((l) => l.available) ?? [];
   // Open on the first level you can actually download, so the guide is populated at rest. Derived from the
   // click (if any) or the default, rather than an effect that writes selection state once levels arrive.
   const firstAvailable = levels?.find((l) => l.available)?.number ?? levels?.[0]?.number ?? null;
@@ -443,7 +447,7 @@ export default function App() {
               )}
 
               {arena
-                ? <ArenaFocus level={selectedLevel} levels={core} activeNumber={activeNumber} onSelect={setSelected} solved={solved} onSolved={reloadProgress} />
+                ? <ArenaFocus level={selectedLevel} levels={playable} activeNumber={activeNumber} onSelect={setSelected} solved={solved} onSolved={reloadProgress} />
                 : <Guide key={activeNumber ?? 'none'} level={selectedLevel} prereqDone={prereqDone} setPrereqDone={setPrereqDone} signedIn={!!me} solved={activeNumber !== null && solved.has(activeNumber)} onSolved={reloadProgress} />}
             </div>
 
